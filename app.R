@@ -257,6 +257,7 @@ ui <- fluidPage(
     mainPanel(
 
       tabsetPanel(
+
         tabPanel("Graphs",
 
                  h4("Stopping condition"),
@@ -443,7 +444,6 @@ server <- function(input, output, session) {
     # print("PARAMETERS:")
     # print(p)
     run_simulation(p)
-
 
   })
   #==========================
@@ -784,9 +784,9 @@ server <- function(input, output, session) {
 
 }
 
+#============================================================
+# RUN APP
+#============================================================
 
-#==========================
-# --- Run App ---
-#==========================
 shinyApp(ui, server)
 

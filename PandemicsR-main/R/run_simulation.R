@@ -24,6 +24,7 @@ run_simulation <- function(params) {
   #==========================
   # Build global state
   #==========================
+
   state <- list(
 
     opinions = opinion_state$opinions,
@@ -40,7 +41,6 @@ run_simulation <- function(params) {
     Ei_red = group_state$Ei_red,
     Ei_blue = group_state$Ei_blue,
 
-
     B = network_state$B0,
     RIG = network_state$RIG0,
     rig_dirty = FALSE,
@@ -49,63 +49,114 @@ run_simulation <- function(params) {
     in_group = logical(params$n)
   )
 
-  #===========
-  # Epidemic (optional)
-  epi_state <- NULL
+  #==========================
+  # 2. Initialize epidemic
+  #==========================
 
   if (isTRUE(params$runEpidemic)) {
 
-    epi_state <- init_epidemic(
+    epi <- init_epidemic(
       params,
-      opinion_state$opinions
+      state$opinions,
+      seed_infections = FALSE
     )
 
-    state <- c(
-      state,
-      epi_state
-    )
-
+    state[names(epi)] <- epi
   }
 
-  #===========
-  # Stability if only epidemics start it immediately
-  #===========
   state$epidemic_started <- FALSE
-  #state$epidemic_started <- isTRUE(params$runEpidemic) && !isTRUE(params$runVoter) &&
-  #    !isTRUE(params$runSchelling)
+  state$epidemic_start_time <- NA_real_
 
+  #==========================
+  # 3. Stability monitor
+  #==========================
 
-  # stability_monitor <- create_stability_monitor(
-  #   window = params$stability_window,
-  #   threshold = params$stability_threshold
-  # )
   stability_monitor <- create_stability_monitor(
     window = params$stability_window,
     threshold = params$stability_threshold,
     trigger = params$epi_trigger,
     trigger_time = params$epi_time
   )
-  #===========
-  # Trackers
-  #===========
+
+  #==========================
+  # 4. Epidemic activation helper
+  #==========================
+
+  activate_epidemic <- function(state, params, time) {
+
+    epi <- init_epidemic(
+      params,
+      state$opinions,
+      seed_infections = TRUE
+    )
+
+    state[names(epi)] <- epi
+
+    state$epidemic_started <- TRUE
+    state$epidemic_start_time <- time
+
+    check_epidemic_position_indexes(state)
+
+    state
+  }
+
+  #==========================
+  # 5. Initialize stability history
+  #==========================
+
+  if (
+    isTRUE(params$runEpidemic) &&
+    identical(params$epi_trigger, "global_stability")
+  ) {
+
+    stability_monitor <- update_stability(
+      stability_monitor,
+      state,
+      time = 0
+    )
+  }
+
+  #==========================
+  # 6. Immediate time activation
+  #==========================
+
+  if (
+    isTRUE(params$runEpidemic) &&
+    identical(params$epi_trigger, "time") &&
+    params$epi_time <= 0
+  ) {
+
+    state <- activate_epidemic(
+      state,
+      params,
+      time = 0
+    )
+  }
+
+  #==========================
+  # 7. Trackers
+  #==========================
+
   trackers <- init_trackers(
     params,
     state$opinions
   )
 
   #==========================
-  # 2. Gillespie loop
+  # 8. Gillespie loop
   #==========================
 
-  # Gillespie algorithm
   start_time <- Sys.time()
+
   t <- 0
   stop_reason <- "Reached maximum time"
 
   while (t < params$t_max) {
-    #print(t)
 
-    # Gillespie step
+    #------------------------
+    # Execute Gillespie step
+    #------------------------
+
     step <- gillespie_step(
       state,
       params,
@@ -115,63 +166,74 @@ run_simulation <- function(params) {
     state <- step$state
     t <- step$t
 
-    check_epidemic_position_indexes(state)
-
-    # stop no event (zero or negative rates), or maximum time
-    if (step$stop) {
+    if (isTRUE(step$stop)) {
       stop_reason <- step$reason
       break
     }
 
-    # Check stability
+    #------------------------
+    # Epidemic activation
+    #------------------------
 
-    # Start epidemic by time
-    # if (params$epi_trigger == "time") {
-    #   #print('start epi time')
-    #   stability_monitor$is_stable <- (t >= params$epi_time)
-    #   #print(stability_monitor$is_stable)
-    # }else{
-
-    # Check epidemic trigger
-      stability_monitor <- update_stability(
-        stability_monitor,
-        state,
-        time = t)
-    # }
-
-    # Start epidemic
     if (
-      !state$epidemic_started &&
       isTRUE(params$runEpidemic) &&
-      isTRUE(stability_monitor$is_stable)
+      !isTRUE(state$epidemic_started)
     ) {
 
-      state$epidemic_started <- TRUE
-      #update epidemic status
-      epi_state <- init_epidemic(
-        params,
-        state$opinions
+      time_triggered <- (
+        identical(params$epi_trigger, "time") &&
+          isTRUE(step$trigger_reached)
       )
 
-      state[names(epi_state)] <- epi_state
+      stability_triggered <- FALSE
 
-      check_epidemic_position_indexes(state)
+      if (identical(params$epi_trigger, "global_stability")) {
+
+        stability_monitor <- update_stability(
+          stability_monitor,
+          state,
+          t
+        )
+
+        stability_triggered <- isTRUE(
+          stability_monitor$is_stable
+        )
+      }
+
+      if (time_triggered || stability_triggered) {
+
+        state <- activate_epidemic(
+          state,
+          params,
+          time = t
+        )
+      }
     }
 
-    # Stopping criteria by full polarization, or ended epidemic.
-    stop <- check_stopping(state, params)
+    #------------------------
+    # Stopping criteria
+    #------------------------
 
-    if (stop$stop) {
+    stop <- check_stopping(
+      state,
+      params
+    )
+
+    if (isTRUE(stop$stop)) {
       stop_reason <- stop$reason
       break
     }
 
-    #=======
+    #------------------------
+    # Record simulation
+    #------------------------
 
-    # ---- record step ----
     trackers$event_counter <- trackers$event_counter + 1
 
-    if (t - trackers$last_record_time >= trackers$record_every) {
+    if (
+      t - trackers$last_record_time >=
+      trackers$record_every
+    ) {
 
       trackers$last_record_time <- t
 
@@ -181,30 +243,29 @@ run_simulation <- function(params) {
         t,
         params
       )
-
-      }
+    }
   }
 
-  # end gillespie
+  #==========================
+  # 9. Finalize
+  #==========================
+
   end_time <- Sys.time()
+
   comp_time <- end_time - start_time
 
-  #==========================
-  # Output
-  #==========================
-    result <- finalize_output(
-      state,
-      trackers,
-      params,
-      network_state,
-      stop_reason,
-      t,
-      comp_time,
-      trackers$event_counter
-    )
+  result <- finalize_output(
+    state,
+    trackers,
+    params,
+    network_state,
+    stop_reason,
+    t,
+    comp_time,
+    trackers$event_counter
+  )
 
-  #print(result)
-
-    return(result)
+  return(result)
 }
+
 

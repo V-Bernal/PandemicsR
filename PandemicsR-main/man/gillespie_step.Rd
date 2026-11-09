@@ -17,5 +17,6 @@ gillespie_step(state, params, t)
 Updated simulation state and time.
 }
 \description{
-Perform one Gillespie simulation step.
+Perform one Gillespie simulation step, accounting for
+scheduled epidemic activation.
 }

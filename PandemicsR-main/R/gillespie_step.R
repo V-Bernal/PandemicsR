@@ -1,6 +1,8 @@
+
 #' Gillespie Step
 #'
-#' Perform one Gillespie simulation step.
+#' Perform one Gillespie simulation step, accounting for
+#' scheduled epidemic activation.
 #'
 #' @param params Simulation parameters.
 #' @param state Current simulation state.
@@ -8,42 +10,122 @@
 #'
 #' @return Updated simulation state and time.
 #' @export
-gillespie_step <- function(state, params, t){
+
+gillespie_step <- function(state, params, t) {
+
+  #==========================
+  # Scheduled epidemic activation
+  #==========================
+
+  activation_time <- Inf
+
+  if (
+    isTRUE(params$runEpidemic) &&
+    !isTRUE(state$epidemic_started) &&
+    identical(params$epi_trigger, "time") &&
+    !is.null(params$epi_time)
+  ) {
+    activation_time <- params$epi_time
+  }
+
+  # Activation is already due
+  if (activation_time <= t) {
+
+    return(list(
+      state = state,
+      t = t,
+      stop = FALSE,
+      trigger_reached = TRUE
+    ))
+
+  }
 
   #==========================
   # Compute rates
   #==========================
+
   rates <- compute_rates(state, params)
 
-  #print(rates)
+  #==========================
+  # No stochastic events possible
+  #==========================
 
-  if (isTRUE(rates$lambda_tot <= 0)) {
+  if (rates$lambda_tot <= 0) {
+
+    # Wait for scheduled activation if it occurs
+    # before the maximum simulation time.
+    if (activation_time <= params$t_max) {
+
+      return(list(
+        state = state,
+        t = activation_time,
+        stop = FALSE,
+        trigger_reached = TRUE
+      ))
+
+    }
+
     return(list(
       state = state,
       t = t,
       stop = TRUE,
-      reason = "No events possible"
+      reason = "No events possible",
+      trigger_reached = FALSE
     ))
+
   }
 
   #==========================
-  # Gillespie time
+  # Gillespie waiting time
   #==========================
+
   dt <- stats::rexp(1, rates$lambda_tot)
-  t <- t + dt
 
-  if (t >= params$t_max) {
+  event_time <- t + dt
+
+  # Determine the next simulation boundary
+  next_boundary <- min(
+    activation_time,
+    params$t_max
+  )
+
+  # Does the next stochastic event occur beyond
+  # the activation time or maximum simulation time?
+  if (event_time >= next_boundary) {
+
+    # Epidemic activation occurs first
+    if (
+      activation_time <= event_time &&
+      activation_time <= params$t_max
+    ) {
+
+      return(list(
+        state = state,
+        t = activation_time,
+        stop = FALSE,
+        trigger_reached = TRUE
+      ))
+
+    }
+
+    # Maximum simulation time reached
     return(list(
       state = state,
-      t = t,
+      t = params$t_max,
       stop = TRUE,
-      reason = "Maximum time reached"
+      reason = "Maximum time reached",
+      trigger_reached = FALSE
     ))
+
   }
+
+  # The stochastic event occurs before either boundary
+  t <- event_time
 
   #==========================
   # Select Social or Epidemic event
   #==========================
+
   u_event <- stats::runif(1)
 
   stopifnot(
@@ -53,7 +135,11 @@ gillespie_step <- function(state, params, t){
     rates$social_rate >= 0
   )
 
-  if (u_event < rates$social_rate / rates$lambda_tot){
+  if (u_event < rates$social_rate / rates$lambda_tot) {
+
+    #------------------------
+    # Social event
+    #------------------------
 
     event <- sample_social_event(
       state,
@@ -61,7 +147,7 @@ gillespie_step <- function(state, params, t){
       params
     )
 
-    if (!is.null(event)){
+    if (!is.null(event)) {
 
       state <- apply_social_move(
         state,
@@ -69,25 +155,21 @@ gillespie_step <- function(state, params, t){
         event$group,
         params
       )
+
       check_epidemic_position_indexes(state)
 
-      }
+    }
 
   } else {
 
-    # Check epidemic activation
-    if( isTRUE(state$epidemic_started) && isTRUE(params$runEpidemic) ){
+    #------------------------
+    # Epidemic event
+    #------------------------
 
-      #if (!is.null(state$epi)) {
-
-      #   stopifnot(
-      #     length(state$epi) == length(state$opinions),
-      #     length(state$epi) == length(state$groups_of_individual)
-      #   )
-      # }
-
-      # cat("BEFORE epidemic event\n")
-      # stopifnot(!anyNA(state$opinions))
+    if (
+      isTRUE(state$epidemic_started) &&
+      isTRUE(params$runEpidemic)
+    ) {
 
       state <- apply_epidemic_event(
         state,
@@ -98,17 +180,19 @@ gillespie_step <- function(state, params, t){
 
       check_epidemic_position_indexes(state)
 
-      #cat("AFTER epidemic event\n")
-      #stopifnot(!anyNA(state$opinions))
-
     }
 
   }
 
+  #==========================
+  # Return
+  #==========================
+
   return(list(
     state = state,
     t = t,
-    stop = FALSE
+    stop = FALSE,
+    trigger_reached = FALSE
   ))
 
 }

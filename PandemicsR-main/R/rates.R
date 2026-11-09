@@ -121,11 +121,11 @@ compute_rates <- function(state, params){
         state$I_blue)/ params$n
 
     infection_blue_rate <-
-      (params$beta_blue_red *
+      (params$beta_blue_blue *
       state$S_blue *
       state$I_blue +
 
-      params$beta_blue_blue *
+      params$beta_blue_red *
       state$S_blue *
       state$I_red)/ params$n
 

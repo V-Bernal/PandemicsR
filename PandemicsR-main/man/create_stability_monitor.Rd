@@ -5,9 +5,9 @@
 \title{Stability Monitoring}
 \usage{
 create_stability_monitor(
-  window = stability_window,
-  threshold = stability_threshold,
-  trigger = "stability",
+  window,
+  threshold,
+  trigger = "global_stability",
   trigger_time = NULL
 )
 }

@@ -133,7 +133,7 @@ init_groups <- function(B0, opinions, params){
 #==========================
 # Initialize Epidemics
 #==========================
-init_epidemic <- function(params, opinions){
+init_epidemic <- function(params, opinions, seed_infections = TRUE){
 
   if (!params$runEpidemic) {
     return(NULL)
@@ -147,11 +147,25 @@ init_epidemic <- function(params, opinions){
   R <- 2
 
   # Initial infected
-  I0 <- floor(params$I0 * n)
+  I0 <- if (seed_infections) {
+    floor(params$I0 * n)
+  } else {
+    0L
+  }
+
+  stopifnot(
+    is.finite(I0),
+    I0 >= 0,
+    I0 <= n
+  )
 
   epi <- rep(S, n)
 
-  initial_infected <- sample.int(n, I0)
+  initial_infected <- if (I0 > 0) {
+    sample.int(n, I0)
+  } else {
+    integer(0)
+  }
 
   epi[initial_infected] <- I
 

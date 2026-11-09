@@ -893,15 +893,22 @@ deradicalize_red <- function(state, group_i){
   state$opinions[chosen] <- -1
 
 
+  # for(g in state$groups_of_individual[[chosen]]){
+  #
+  #   state$red_members[[g]] <-
+  #     c(state$red_members[[g]], chosen)
+  #
+  #   state$Ri[g] <- state$Ri[g]+1
+  #   state$Ei_red[g] <- state$Ei_red[g]-1
+  # }
   for(g in state$groups_of_individual[[chosen]]){
-
-    state$red_members[[g]] <-
-      c(state$red_members[[g]], chosen)
-
-    state$Ri[g] <- state$Ri[g]+1
-    state$Ei_red[g] <- state$Ei_red[g]-1
+    # Only update groups where the agent was actually an extreme red member
+    if (chosen %in% state$members[[g]]) { # ensure safety check
+      state$red_members[[g]] <- c(state$red_members[[g]], chosen)
+      state$Ri[g] <- state$Ri[g] + 1
+      state$Ei_red[g] <- state$Ei_red[g] - 1
+    }
   }
-
   # tracker warm up
   state$opinion_changes <-
     state$opinion_changes + 1
@@ -934,15 +941,24 @@ deradicalize_blue <- function(state, group_i){
   state$opinions[chosen] <- 1
 
 
+  # for(g in state$groups_of_individual[[chosen]]){
+  #
+  #   state$blue_members[[g]] <-
+  #     c(state$blue_members[[g]], chosen)
+  #
+  #   state$Bi[g] <- state$Bi[g]+1
+  #   state$Ei_blue[g] <- state$Ei_blue[g]-1
+  # }
   for(g in state$groups_of_individual[[chosen]]){
+    # Ensure safety check: only update groups where the agent is actually a member
+    if (chosen %in% state$members[[g]]) {
+      state$blue_members[[g]] <-
+        c(state$blue_members[[g]], chosen)
 
-    state$blue_members[[g]] <-
-      c(state$blue_members[[g]], chosen)
-
-    state$Bi[g] <- state$Bi[g]+1
-    state$Ei_blue[g] <- state$Ei_blue[g]-1
+      state$Bi[g] <- state$Bi[g] + 1
+      state$Ei_blue[g] <- state$Ei_blue[g] - 1
+    }
   }
-
   # tracker warm up
   state$opinion_changes <-
     state$opinion_changes + 1
